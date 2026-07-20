@@ -6,7 +6,7 @@
   --foreground: #171a1f;
   --muted: #667085;
   --border: #e4e7ec;
-  --brand: #0b5cab;      /* biru PELNI (sementara) */
+  --brand: #232c8b;      /* navy PELNI (dari logo) */
   --brand-fg: #ffffff;
 }
 
@@ -18,6 +18,7 @@
   --color-border: var(--border);
   --color-brand: var(--brand);
   --color-brand-fg: var(--brand-fg);
+  --color-brand-accent: var(--brand-accent);
   --font-sans: var(--font-geist-sans);
 }
 

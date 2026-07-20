@@ -10,10 +10,11 @@ import { BULAN, KANTOR_LIST } from "@/lib/constants";
 import { rupiah, fmtId, labelBulan, tanggalId } from "@/lib/format";
 import { MitraSearch } from "./mitra-search";
 
+// Kombinasi biru logo PELNI (navy → biru sedang → biru muda).
 const WARNA_KANTOR: Record<string, string> = {
-  PUSAT: "#0b5cab",
-  KEMAYORAN: "#12a150",
-  CABANG: "#e08700",
+  PUSAT: "#232c8b",
+  KEMAYORAN: "#3d62c0",
+  CABANG: "#6ba4de",
 };
 
 export function DashboardClient({
@@ -141,7 +142,7 @@ export function DashboardClient({
                   <Tooltip formatter={(v) => rupiah(Number(v))} />
                   <Bar dataKey="nilai" radius={[0, 4, 4, 0]}>
                     {perKantor.map((d) => (
-                      <Cell key={d.kantor} fill={WARNA_KANTOR[d.kantor] ?? "#0b5cab"} />
+                      <Cell key={d.kantor} fill={WARNA_KANTOR[d.kantor] ?? "#232c8b"} />
                     ))}
                   </Bar>
                 </BarChart>
@@ -155,7 +156,7 @@ export function DashboardClient({
                   <XAxis dataKey="bulan" fontSize={11} />
                   <YAxis tickFormatter={(v) => rupiah(Number(v))} fontSize={11} width={70} />
                   <Tooltip formatter={(v) => rupiah(Number(v))} />
-                  <Line type="monotone" dataKey="pendapatan" stroke="#0b5cab" strokeWidth={2} dot />
+                  <Line type="monotone" dataKey="pendapatan" stroke="#232c8b" strokeWidth={2} dot />
                 </LineChart>
               </ResponsiveContainer>
             </Card>
