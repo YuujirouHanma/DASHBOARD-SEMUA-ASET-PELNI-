@@ -1,0 +1,108 @@
+// Prisma schema — Dashboard Aset PELNI (Next.js)
+// Mereplikasi struktur database Python (SQLAlchemy) ke Supabase Postgres.
+// Semua akses DB hanya di server. Client tidak pernah menyentuh koneksi ini.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  // URL pooled (pgBouncer, port 6543) untuk runtime; directUrl (5432) untuk migrasi.
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model MasterLokasi {
+  id        Int      @id @default(autoincrement())
+  kantor    String   @db.VarChar(20)
+  lokasi    String   @db.VarChar(60)
+  subCabang String?  @map("sub_cabang") @db.VarChar(60)
+
+  kontrak Kontrak[]
+
+  @@unique([kantor, lokasi, subCabang], name: "uq_lokasi")
+  @@index([kantor])
+  @@index([lokasi])
+  @@map("master_lokasi")
+}
+
+model Kontrak {
+  id           Int       @id @default(autoincrement())
+  lokasiId     Int       @map("lokasi_id")
+  namaMitra    String    @map("nama_mitra") @db.VarChar(200)
+  objek        String?   @db.VarChar(300)
+  luasan       Float?
+  noKontrak    String?   @map("no_kontrak") @db.VarChar(150)
+  tglMulai     DateTime? @map("tgl_mulai") @db.Date
+  tglSelesai   DateTime? @map("tgl_selesai") @db.Date
+  nilaiKontrak BigInt?   @map("nilai_kontrak")
+  statusProses String?   @map("status_proses") @db.VarChar(40)
+
+  createdBy Int?     @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at")
+  isDeleted Boolean  @default(false) @map("is_deleted")
+
+  lokasiRef  MasterLokasi @relation(fields: [lokasiId], references: [id])
+  createdByRef User?      @relation(fields: [createdBy], references: [id])
+  pembayaran Pembayaran[]
+
+  @@index([lokasiId])
+  @@index([namaMitra])
+  @@index([isDeleted])
+  @@map("kontrak")
+}
+
+model Pembayaran {
+  id        Int    @id @default(autoincrement())
+  kontrakId Int    @map("kontrak_id")
+  tahun     Int
+  bulan     Int
+  jumlah    BigInt @default(0)
+  jenis     String @default("realisasi") @db.VarChar(10)
+
+  kontrakRef Kontrak @relation(fields: [kontrakId], references: [id], onDelete: Cascade)
+
+  @@unique([kontrakId, tahun, bulan, jenis], name: "uq_bayar")
+  @@index([kontrakId])
+  @@index([tahun])
+  @@map("pembayaran")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique @db.VarChar(50)
+  passwordHash String   @map("password_hash") @db.VarChar(200)
+  role         String   @default("viewer") @db.VarChar(10)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  kontrak Kontrak[]
+
+  @@map("users")
+}
+
+model AuditLog {
+  id       Int      @id @default(autoincrement())
+  userId   Int?     @map("user_id")
+  aksi     String   @db.VarChar(20)
+  tabel    String   @db.VarChar(40)
+  recordId Int?     @map("record_id")
+  waktu    DateTime @default(now())
+  detail   String?  @db.VarChar(1000)
+
+  @@map("audit_log")
+}
+
+// Rate-limit login (anti brute-force). Satu baris per "key" (ip:... / user:...).
+// Berbasis DB agar tahan restart & konsisten lintas instance (mis. serverless).
+model LoginAttempt {
+  id          Int       @id @default(autoincrement())
+  key         String    @unique @db.VarChar(120)
+  fails       Int       @default(0)
+  lockedUntil DateTime? @map("locked_until")
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@map("login_attempt")
+}
