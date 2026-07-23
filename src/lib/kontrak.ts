@@ -5,7 +5,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma, withRetry } from "./prisma";
 import { logAudit } from "./audit";
-import { BULAN, type Bulan, type StatusKontrak } from "./constants";
+import { BULAN, daftarTahun, type Bulan, type StatusKontrak } from "./constants";
 
 export type KontrakInput = {
   kantor: string;
@@ -20,6 +20,10 @@ export type KontrakInput = {
   nilaiKontrak?: number | null;
   statusProses?: string | null;
 };
+
+/** Realisasi kontrak: tahun -> 12 bulan. Satu kontrak bisa punya banyak tahun
+ *  dengan nilai berbeda (harga sewa berubah tiap perpanjangan). */
+export type PembayaranTahun = Record<number, Record<Bulan, number>>;
 
 export type KontrakRow = {
   id: number;
@@ -71,16 +75,43 @@ function emptyBulanan(): Record<Bulan, number> {
 }
 
 // ---------- BACA ----------
-export async function getTahunTersedia(): Promise<number[]> {
-  return withRetry(async () => {
-    const rows = await prisma.pembayaran.findMany({
+/**
+ * Tahun yang bisa dipilih di semua dropdown — daftar tetap TAHUN_AWAL..TAHUN_AKHIR,
+ * tidak bergantung isi data. Kontrak multi-tahun perlu bisa diisi tahun yang
+ * pembayarannya belum ada sama sekali.
+ */
+export function getTahunOpsi(): number[] {
+  return daftarTahun();
+}
+
+/** Tahun yang ditampilkan lebih dulu: tahun berjalan bila ada datanya,
+ *  kalau tidak tahun terakhir (<= tahun berjalan) yang punya data. */
+export async function getTahunDefault(): Promise<number> {
+  const rows = await withRetry(() =>
+    prisma.pembayaran.findMany({
       distinct: ["tahun"],
       select: { tahun: true },
       orderBy: { tahun: "asc" },
-    });
-    const list = rows.map((r) => r.tahun);
-    return list.length ? list : [new Date().getFullYear()];
-  });
+    }),
+  );
+  const ada = rows.map((r) => r.tahun);
+  const kini = new Date().getFullYear();
+  if (ada.includes(kini)) return kini;
+  const sebelumnya = ada.filter((y) => y <= kini);
+  return sebelumnya.at(-1) ?? ada.at(-1) ?? kini;
+}
+
+/** Tahun mana saja yang sudah punya baris realisasi (dipakai badge di form). */
+export async function getTahunAdaData(): Promise<number[]> {
+  const rows = await withRetry(() =>
+    prisma.pembayaran.findMany({
+      where: { jenis: "realisasi" },
+      distinct: ["tahun"],
+      select: { tahun: true },
+      orderBy: { tahun: "asc" },
+    }),
+  );
+  return rows.map((r) => r.tahun);
 }
 
 export async function getKontrakData(tahun: number): Promise<KontrakRow[]> {
@@ -135,22 +166,22 @@ export async function getKontrakData(tahun: number): Promise<KontrakRow[]> {
 
 export async function getKontrakDetail(
   kontrakId: number,
-  tahun: number,
-): Promise<{ data: (KontrakInput & { id: number }) | null; bulanan: Record<Bulan, number> }> {
+): Promise<{ data: (KontrakInput & { id: number }) | null; pembayaran: PembayaranTahun }> {
   const k = await withRetry(() =>
     prisma.kontrak.findUnique({
       where: { id: kontrakId },
       include: { lokasiRef: true, pembayaran: true },
     }),
   );
-  if (!k) return { data: null, bulanan: emptyBulanan() };
+  if (!k) return { data: null, pembayaran: {} };
 
-  const bulanan = emptyBulanan();
+  // Semua tahun yang punya realisasi — bukan hanya satu tahun terpilih.
+  const pembayaran: PembayaranTahun = {};
   for (const p of k.pembayaran) {
-    if (p.tahun === tahun && p.jenis === "realisasi") {
-      const b = BULAN[p.bulan - 1];
-      if (b) bulanan[b] = Number(p.jumlah);
-    }
+    if (p.jenis !== "realisasi") continue;
+    const b = BULAN[p.bulan - 1];
+    if (!b) continue;
+    (pembayaran[p.tahun] ??= emptyBulanan())[b] = Number(p.jumlah);
   }
 
   return {
@@ -168,7 +199,7 @@ export async function getKontrakDetail(
       nilaiKontrak: Number(k.nilaiKontrak ?? 0),
       statusProses: k.statusProses,
     },
-    bulanan,
+    pembayaran,
   };
 }
 
@@ -192,10 +223,38 @@ async function getOrCreateLokasiId(
   return created.id;
 }
 
+/**
+ * Ubah peta tahun -> 12 bulan jadi baris `pembayaran`.
+ * Tahun yang seluruh bulannya 0 tidak disimpan supaya tabel tidak membengkak
+ * oleh tahun-tahun kontrak yang memang belum dibayar.
+ */
+function barisPembayaran(pembayaran: PembayaranTahun) {
+  const out: { tahun: number; bulan: number; jumlah: bigint; jenis: string }[] = [];
+  for (const [tahunStr, bulanan] of Object.entries(pembayaran)) {
+    const tahun = Number(tahunStr);
+    if (!Number.isInteger(tahun)) continue;
+    const nilai = BULAN.map((b) => Math.max(0, Math.round(bulanan[b] ?? 0)));
+    if (!nilai.some((n) => n > 0)) continue;
+    nilai.forEach((jumlah, i) =>
+      out.push({ tahun, bulan: i + 1, jumlah: BigInt(jumlah), jenis: "realisasi" }),
+    );
+  }
+  return out;
+}
+
+/** Ringkas untuk audit log: "2026: Rp 120.000.000; 2027: Rp 132.000.000". */
+function ringkasPembayaran(pembayaran: PembayaranTahun): string {
+  const bagian = Object.entries(pembayaran)
+    .map(([t, b]) => [Number(t), BULAN.reduce((s, k) => s + (b[k] ?? 0), 0)] as const)
+    .filter(([, total]) => total > 0)
+    .sort((a, b) => a[0] - b[0])
+    .map(([t, total]) => `${t}: Rp ${total.toLocaleString("id-ID")}`);
+  return bagian.length ? bagian.join("; ") : "tanpa realisasi";
+}
+
 export async function addKontrak(
   input: KontrakInput,
-  bulanan: Record<string, number>,
-  tahun: number,
+  pembayaran: PembayaranTahun,
   userId: number,
 ): Promise<number> {
   return prisma.$transaction(async (tx) => {
@@ -214,18 +273,14 @@ export async function addKontrak(
         nilaiKontrak: BigInt(Math.round(input.nilaiKontrak ?? 0)),
         statusProses: input.statusProses || null,
         createdBy: userId,
-        pembayaran: {
-          create: BULAN.map((b, i) => ({
-            tahun,
-            bulan: i + 1,
-            jumlah: BigInt(Math.round(bulanan[b] ?? 0)),
-            jenis: "realisasi",
-          })),
-        },
+        pembayaran: { create: barisPembayaran(pembayaran) },
       },
     });
     await tx.auditLog.create({
-      data: { userId, aksi: "create", tabel: "kontrak", recordId: k.id, detail: input.namaMitra },
+      data: {
+        userId, aksi: "create", tabel: "kontrak", recordId: k.id,
+        detail: `${input.namaMitra} — ${ringkasPembayaran(pembayaran)}`.slice(0, 1000),
+      },
     });
     return k.id;
   });
@@ -234,8 +289,7 @@ export async function addKontrak(
 export async function updateKontrak(
   kontrakId: number,
   input: KontrakInput,
-  bulanan: Record<string, number>,
-  tahun: number,
+  pembayaran: PembayaranTahun,
   userId: number,
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
@@ -258,21 +312,17 @@ export async function updateKontrak(
         statusProses: input.statusProses || null,
       },
     });
-    // ganti pembayaran tahun tsb (hapus lama, isi baru)
-    await tx.pembayaran.deleteMany({
-      where: { kontrakId, tahun, jenis: "realisasi" },
-    });
+    // Form selalu mengirim SELURUH tahun kontrak (termasuk yang sudah punya data),
+    // jadi aman mengganti semuanya sekaligus: hapus lalu isi ulang.
+    await tx.pembayaran.deleteMany({ where: { kontrakId, jenis: "realisasi" } });
     await tx.pembayaran.createMany({
-      data: BULAN.map((b, i) => ({
-        kontrakId,
-        tahun,
-        bulan: i + 1,
-        jumlah: BigInt(Math.round(bulanan[b] ?? 0)),
-        jenis: "realisasi",
-      })),
+      data: barisPembayaran(pembayaran).map((p) => ({ ...p, kontrakId })),
     });
     await tx.auditLog.create({
-      data: { userId, aksi: "update", tabel: "kontrak", recordId: kontrakId, detail: input.namaMitra },
+      data: {
+        userId, aksi: "update", tabel: "kontrak", recordId: kontrakId,
+        detail: `${input.namaMitra} — ${ringkasPembayaran(pembayaran)}`.slice(0, 1000),
+      },
     });
   });
 }

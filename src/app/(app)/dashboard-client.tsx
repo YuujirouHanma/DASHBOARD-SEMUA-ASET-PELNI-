@@ -7,6 +7,7 @@ import {
 } from "recharts";
 import type { KontrakRow } from "@/lib/kontrak";
 import { BULAN, KANTOR_LIST } from "@/lib/constants";
+import { cabangDari, subCabangDari, punyaCabang } from "@/lib/lokasi";
 import { rupiah, fmtId, labelBulan, tanggalId } from "@/lib/format";
 import { MitraSearch } from "./mitra-search";
 
@@ -29,31 +30,57 @@ export function DashboardClient({
   const router = useRouter();
   const [mitra, setMitra] = useState<string[]>([]);
   const [kantor, setKantor] = useState<string>("");
-  const [lokasi, setLokasi] = useState<string>("");
+  const [cabang, setCabang] = useState<string>("");
+  const [subCabangFilter, setSubCabangFilter] = useState<string>("");
   const [status, setStatus] = useState<string>("");
+
+  // PUSAT & KEMAYORAN tidak punya cabang — filternya disembunyikan.
+  const tampilkanCabang = punyaCabang(kantor);
 
   const mitraOptions = useMemo(
     () => Array.from(new Set(rows.map((r) => r.namaMitra))).sort(),
     [rows],
   );
-  const lokasiOptions = useMemo(
-    () => Array.from(new Set(rows.map((r) => r.lokasi))).sort(),
+  const cabangOptions = useMemo(
+    () => Array.from(new Set(rows.map(cabangDari).filter((c): c is string => !!c))).sort(),
     [rows],
   );
+  // Pilihan lokasi ikut menyesuaikan kantor & cabang yang sedang dipilih,
+  // supaya tidak ada kombinasi filter yang mustahil (hasil 0 data).
+  const subCabangOptions = useMemo(() => {
+    const src = rows.filter((r) => {
+      if (kantor && r.kantor !== kantor) return false;
+      if (cabang && cabangDari(r) !== cabang) return false;
+      return true;
+    });
+    return Array.from(new Set(src.map(subCabangDari))).sort();
+  }, [rows, kantor, cabang]);
   const statusOptions = useMemo(
     () => Array.from(new Set(rows.map((r) => r.statusKontrak))).sort(),
     [rows],
   );
 
+  // Ganti filter induk -> filter turunannya direset agar tidak tertinggal nilai lama.
+  function gantiKantor(v: string) {
+    setKantor(v);
+    setCabang("");
+    setSubCabangFilter("");
+  }
+  function gantiCabang(v: string) {
+    setCabang(v);
+    setSubCabangFilter("");
+  }
+
   const df = useMemo(() => {
     return rows.filter((r) => {
       if (mitra.length && !mitra.includes(r.namaMitra)) return false;
       if (kantor && r.kantor !== kantor) return false;
-      if (lokasi && r.lokasi !== lokasi) return false;
+      if (cabang && cabangDari(r) !== cabang) return false;
+      if (subCabangFilter && subCabangDari(r) !== subCabangFilter) return false;
       if (status && r.statusKontrak !== status) return false;
       return true;
     });
-  }, [rows, mitra, kantor, lokasi, status]);
+  }, [rows, mitra, kantor, cabang, subCabangFilter, status]);
 
   const totalNilai = df.reduce((s, r) => s + r.nilaiKontrak, 0);
   const totalRealisasi = df.reduce((s, r) => s + r.realisasi, 0);
@@ -83,22 +110,42 @@ export function DashboardClient({
     [df],
   );
 
+  // URL unduhan Excel — ikut filter/pencarian yang sedang aktif.
+  const exportUrl = useMemo(() => {
+    const p = new URLSearchParams();
+    p.set("tahun", String(tahun));
+    if (kantor) p.set("kantor", kantor);
+    if (cabang) p.set("cabang", cabang);
+    if (subCabangFilter) p.set("subCabang", subCabangFilter);
+    if (status) p.set("status", status);
+    for (const m of mitra) p.append("mitra", m);
+    return `/api/export?${p.toString()}`;
+  }, [tahun, kantor, cabang, subCabangFilter, status, mitra]);
+
   return (
     <div className="mx-auto max-w-7xl">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">Dashboard Aset Properti</h1>
-        <label className="flex items-center gap-2 text-sm">
-          <span className="text-muted">Tahun</span>
-          <select
-            value={tahun}
-            onChange={(e) => router.push(`/?tahun=${e.target.value}`)}
-            className="rounded-lg border border-border bg-surface px-3 py-1.5"
+        <div className="flex items-center gap-3">
+          <a
+            href={exportUrl}
+            className="flex items-center gap-1.5 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-brand-fg transition hover:opacity-90"
           >
-            {years.map((y) => (
-              <option key={y} value={y}>{y}</option>
-            ))}
-          </select>
-        </label>
+            ⬇️ Download Excel
+          </a>
+          <label className="flex items-center gap-2 text-sm">
+            <span className="text-muted">Tahun</span>
+            <select
+              value={tahun}
+              onChange={(e) => router.push(`/?tahun=${e.target.value}`)}
+              className="rounded-lg border border-border bg-surface px-3 py-1.5"
+            >
+              {years.map((y) => (
+                <option key={y} value={y}>{y}</option>
+              ))}
+            </select>
+          </label>
+        </div>
       </div>
 
       {overdue.length > 0 && (
@@ -108,13 +155,25 @@ export function DashboardClient({
         </div>
       )}
 
-      {/* Filter */}
-      <div className="mb-5 grid grid-cols-1 gap-3 md:grid-cols-4">
+      {/* Filter — bertingkat: Kantor -> Cabang -> Sub Cabang */}
+      <div
+        className={`mb-5 grid grid-cols-1 gap-3 ${
+          tampilkanCabang ? "md:grid-cols-5" : "md:grid-cols-4"
+        }`}
+      >
         <div className="md:col-span-1">
           <MitraSearch options={mitraOptions} selected={mitra} onChange={setMitra} />
         </div>
-        <Select label="Kantor" value={kantor} onChange={setKantor} options={[...KANTOR_LIST]} />
-        <Select label="Lokasi" value={lokasi} onChange={setLokasi} options={lokasiOptions} />
+        <Select label="Kantor" value={kantor} onChange={gantiKantor} options={[...KANTOR_LIST]} />
+        {tampilkanCabang && (
+          <Select label="Cabang" value={cabang} onChange={gantiCabang} options={cabangOptions} />
+        )}
+        <Select
+          label="Sub Cabang"
+          value={subCabangFilter}
+          onChange={setSubCabangFilter}
+          options={subCabangOptions}
+        />
         <Select label="Status" value={status} onChange={setStatus} options={statusOptions} />
       </div>
 
@@ -167,7 +226,7 @@ export function DashboardClient({
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border text-left text-muted">
-                    <Th>Kantor</Th><Th>Lokasi</Th><Th>Mitra</Th>
+                    <Th>Kantor</Th><Th>Cabang</Th><Th>Sub Cabang</Th><Th>Mitra</Th>
                     <Th className="text-right">Nilai</Th>
                     <Th className="text-right">Realisasi</Th>
                     <Th>Berakhir</Th><Th>Status</Th>
@@ -177,7 +236,8 @@ export function DashboardClient({
                   {df.map((r) => (
                     <tr key={r.id} className="border-b border-border/60 hover:bg-background">
                       <Td>{r.kantor}</Td>
-                      <Td>{r.lokasi}</Td>
+                      <Td>{cabangDari(r) ?? <span className="text-muted">—</span>}</Td>
+                      <Td>{subCabangDari(r)}</Td>
                       <Td className="max-w-xs truncate">{r.namaMitra}</Td>
                       <Td className="text-right">{rupiah(r.nilaiKontrak)}</Td>
                       <Td className="text-right">{rupiah(r.realisasi)}</Td>
