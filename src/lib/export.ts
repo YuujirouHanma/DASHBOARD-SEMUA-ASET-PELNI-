@@ -2,7 +2,7 @@
 // Server-only: exceljs berat & hanya jalan di runtime Node (route handler).
 import "server-only";
 import ExcelJS from "exceljs";
-import { BULAN } from "./constants";
+import { BULAN, statusBayar } from "./constants";
 import { labelBulan } from "./format";
 import { cabangDari, subCabangDari } from "./lokasi";
 import type { KontrakRow } from "./kontrak";
@@ -97,7 +97,7 @@ export async function buildKontrakWorkbook(
     "No", "Kantor", "Cabang", "Sub Cabang", "Nama Mitra", "Objek",
     "Luasan (m²)", "No Kontrak", "Tgl Mulai", "Tgl Selesai",
     "Nilai Kontrak (Rp)", `Realisasi ${tahun} (Rp)`,
-    ...kolomBulan, "Status Kontrak", "Status Proses",
+    ...kolomBulan, `Pembayaran ${tahun}`, "Status Kontrak", "Status Proses",
   ];
   s2.columns = headers.map((h, i) => ({
     header: h,
@@ -112,7 +112,7 @@ export async function buildKontrakWorkbook(
       isoToDate(r.mulai), isoToDate(r.selesai),
       r.nilaiKontrak, r.realisasi,
       ...BULAN.map((b) => r.bulanan[b]),
-      r.statusKontrak, r.statusProses,
+      statusBayar(r.realisasi), r.statusKontrak, r.statusProses,
     ]);
     row.getCell(9).numFmt = FMT_TGL;
     row.getCell(10).numFmt = FMT_TGL;
@@ -125,7 +125,7 @@ export async function buildKontrakWorkbook(
     "", "", "", "", `TOTAL (${rows.length} kontrak)`, "", "", "", "", "",
     totalNilai, totalRealisasi,
     ...BULAN.map((b) => rows.reduce((s, r) => s + r.bulanan[b], 0)),
-    "", "",
+    `${rows.filter((r) => r.realisasi <= 0).length} belum bayar`, "", "",
   ]);
   totalRow.font = { bold: true };
   for (let c = 11; c <= 24; c++) totalRow.getCell(c).numFmt = FMT_RP;

@@ -16,20 +16,36 @@ export function MitraSearch({
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
+  const [sorot, setSorot] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
 
-  const saran = useMemo(() => {
+  const cocok = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    return options
-      .filter((o) => o.toLowerCase().includes(q) && !selected.includes(o))
-      .slice(0, 8);
+    return options.filter((o) => o.toLowerCase().includes(q) && !selected.includes(o));
   }, [query, options, selected]);
+  // Daftar dipotong agar tidak kepanjangan, tapi jumlah sebenarnya tetap
+  // diberitahukan supaya user tidak mengira ini semua (Heuristic #1).
+  const saran = cocok.slice(0, 8);
 
   function pilih(nama: string) {
     onChange([...selected, nama]);
     setQuery("");
     setOpen(false);
+    setSorot(0);
+  }
+
+  function tombol(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!saran.length) return;
+      setSorot((s) => (e.key === "ArrowDown" ? (s + 1) % saran.length : (s - 1 + saran.length) % saran.length));
+    } else if (e.key === "Enter" && saran[sorot]) {
+      e.preventDefault();
+      pilih(saran[sorot]);
+    } else if (e.key === "Escape") {
+      setOpen(false);
+    }
   }
 
   function hapus(nama: string) {
@@ -62,29 +78,41 @@ export function MitraSearch({
         )}
         <input
           value={query}
-          onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
+          onChange={(e) => { setQuery(e.target.value); setOpen(true); setSorot(0); }}
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
+          onKeyDown={tombol}
           placeholder="Ketik nama mitra, mis. SB…"
+          aria-label="Cari mitra"
           className="w-full bg-transparent px-1 py-0.5 outline-none"
         />
       </div>
 
       {open && saran.length > 0 && (
-        <ul className="absolute top-full z-20 mt-1 max-h-64 w-full overflow-auto rounded-lg border border-border bg-surface shadow-lg">
-          {saran.map((o) => (
-            <li key={o}>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => pilih(o)}
-                className="block w-full truncate px-3 py-2 text-left hover:bg-background"
-              >
-                {o}
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className="absolute top-full z-20 mt-1 w-full overflow-hidden rounded-lg border border-border bg-surface shadow-lg">
+          {cocok.length > saran.length && (
+            <div className="border-b border-border px-3 py-1.5 text-xs text-muted">
+              Menampilkan {saran.length} dari {cocok.length} — ketik lebih spesifik
+            </div>
+          )}
+          <ul className="max-h-64 overflow-auto">
+            {saran.map((o, i) => (
+              <li key={o}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setSorot(i)}
+                  onClick={() => pilih(o)}
+                  className={`block w-full truncate px-3 py-2 text-left ${
+                    i === sorot ? "bg-brand text-brand-fg" : "hover:bg-background"
+                  }`}
+                >
+                  {o}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {open && query.trim() && saran.length === 0 && (
         <div className="absolute top-full z-20 mt-1 w-full rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted shadow-lg">

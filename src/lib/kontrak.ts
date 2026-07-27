@@ -114,6 +114,65 @@ export async function getTahunAdaData(): Promise<number[]> {
   return rows.map((r) => r.tahun);
 }
 
+/**
+ * Daftar cabang & sub cabang yang SUDAH ada, untuk saran di form.
+ * Tanpa ini admin harus hafal ejaan 42 cabang dan salah ketik langsung
+ * membuat lokasi baru diam-diam (Heuristic #5 & #6).
+ */
+export async function getDaftarLokasi(): Promise<{
+  cabang: string[];
+  subCabang: Record<string, string[]>;
+  semuaSubCabang: string[];
+}> {
+  const rows = await withRetry(() =>
+    prisma.masterLokasi.findMany({
+      select: { kantor: true, lokasi: true, subCabang: true },
+      orderBy: [{ lokasi: "asc" }, { subCabang: "asc" }],
+    }),
+  );
+  const cabang = new Set<string>();
+  const subCabang: Record<string, string[]> = {};
+  const semua = new Set<string>();
+  for (const r of rows) {
+    const kunci = r.kantor === "CABANG" ? r.lokasi : r.kantor;
+    if (r.kantor === "CABANG") cabang.add(r.lokasi);
+    const sub = r.subCabang ?? r.lokasi;
+    semua.add(sub);
+    (subCabang[kunci] ??= []).push(sub);
+  }
+  for (const k of Object.keys(subCabang)) subCabang[k] = [...new Set(subCabang[k])].sort();
+  return {
+    cabang: [...cabang].sort(),
+    subCabang,
+    semuaSubCabang: [...semua].sort(),
+  };
+}
+
+/** Kontrak yang disembunyikan (soft delete) — untuk halaman pemulihan. */
+export async function getKontrakTerhapus(): Promise<
+  { id: number; namaMitra: string; kantor: string; lokasi: string; subCabang: string | null;
+    noKontrak: string | null; nilaiKontrak: number; selesai: string | null; diubah: string }[]
+> {
+  const rows = await withRetry(() =>
+    prisma.kontrak.findMany({
+      where: { isDeleted: true },
+      include: { lokasiRef: true },
+      orderBy: { updatedAt: "desc" },
+    }),
+  );
+  return rows.map((k) => ({
+    id: k.id,
+    namaMitra: k.namaMitra,
+    kantor: k.lokasiRef.kantor,
+    lokasi: k.lokasiRef.lokasi,
+    subCabang: k.lokasiRef.subCabang,
+    noKontrak: k.noKontrak,
+    nilaiKontrak: Number(k.nilaiKontrak ?? 0),
+    selesai: toDateStr(k.tglSelesai),
+    diubah: k.updatedAt.toISOString(),
+  }));
+}
+
 export async function getKontrakData(tahun: number): Promise<KontrakRow[]> {
   const [kontrak, pembayaran] = await withRetry(() =>
     Promise.all([
@@ -334,4 +393,15 @@ export async function softDeleteKontrak(kontrakId: number, userId: number): Prom
   await logAudit({
     userId, aksi: "delete", tabel: "kontrak", recordId: kontrakId, detail: k.namaMitra,
   });
+}
+
+/** Kembalikan kontrak yang tadinya disembunyikan. Lawan dari softDeleteKontrak. */
+export async function restoreKontrak(kontrakId: number, userId: number): Promise<string | null> {
+  const k = await prisma.kontrak.findUnique({ where: { id: kontrakId } });
+  if (!k || !k.isDeleted) return null;
+  await prisma.kontrak.update({ where: { id: kontrakId }, data: { isDeleted: false } });
+  await logAudit({
+    userId, aksi: "restore", tabel: "kontrak", recordId: kontrakId, detail: k.namaMitra,
+  });
+  return k.namaMitra;
 }

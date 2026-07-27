@@ -1,4 +1,7 @@
-import { getKontrakData, getKontrakDetail, getTahunOpsi, getTahunDefault } from "@/lib/kontrak";
+import Link from "next/link";
+import {
+  getKontrakData, getKontrakDetail, getTahunOpsi, getTahunDefault, getDaftarLokasi,
+} from "@/lib/kontrak";
 import { cabangDari, subCabangDari } from "@/lib/lokasi";
 import { updateKontrakAction } from "@/lib/actions/kontrak-actions";
 import { KontrakForm } from "../kontrak-form";
@@ -28,6 +31,7 @@ export default async function KelolaPage(props: {
     });
 
   const detail = id ? await getKontrakDetail(id) : null;
+  const daftarLokasi = await getDaftarLokasi();
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -52,6 +56,7 @@ export default async function KelolaPage(props: {
               action={updateKontrakAction}
               years={years}
               tahunDefault={tahun}
+              daftarLokasi={daftarLokasi}
               initial={detail.data}
               pembayaran={detail.pembayaran}
               submitLabel="Simpan Perubahan"
@@ -59,11 +64,15 @@ export default async function KelolaPage(props: {
             />
           </div>
           <div className="rounded-xl border border-red-200 bg-surface p-6">
-            <h2 className="mb-1 font-medium">🗑️ Hapus kontrak</h2>
+            <h2 className="mb-1 font-medium">🗑️ Sembunyikan kontrak</h2>
             <p className="mb-3 text-sm text-muted">
-              Hapus = soft delete (data disembunyikan, masih tersimpan di DB).
+              Kontrak akan hilang dari dashboard dan laporan, tetapi{" "}
+              <b>tidak dihapus permanen</b> — kapan saja bisa dikembalikan lewat menu{" "}
+              <Link href="/kelola/terhapus" className="text-brand underline">
+                Kontrak Terhapus
+              </Link>.
             </p>
-            <DeleteButton id={detail.data.id} />
+            <DeleteButton id={detail.data.id} nama={detail.data.namaMitra} />
           </div>
         </>
       ) : (

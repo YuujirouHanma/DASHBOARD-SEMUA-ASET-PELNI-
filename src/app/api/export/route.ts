@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { getKontrakData, getTahunOpsi, getTahunDefault } from "@/lib/kontrak";
 import { cabangDari, subCabangDari } from "@/lib/lokasi";
+import { statusBayar } from "@/lib/constants";
 import { buildKontrakWorkbook } from "@/lib/export";
 
 export async function GET(req: NextRequest) {
@@ -25,8 +26,10 @@ export async function GET(req: NextRequest) {
   const cabang = sp.get("cabang");
   const subCabangFilter = sp.get("subCabang");
   const status = sp.get("status");
+  const bayar = sp.get("bayar");
   const mitra = sp.getAll("mitra");
   rows = rows.filter((r) => {
+    if (bayar && statusBayar(r.realisasi) !== bayar) return false;
     if (kantor && r.kantor !== kantor) return false;
     if (cabang && cabangDari(r) !== cabang) return false;
     if (subCabangFilter && subCabangDari(r) !== subCabangFilter) return false;

@@ -1,15 +1,16 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ResponsiveContainer,
   Tooltip, XAxis, YAxis,
 } from "recharts";
 import type { KontrakRow } from "@/lib/kontrak";
-import { BULAN, KANTOR_LIST } from "@/lib/constants";
+import { BULAN, KANTOR_LIST, STATUS_BAYAR, statusBayar } from "@/lib/constants";
 import { cabangDari, subCabangDari, punyaCabang } from "@/lib/lokasi";
 import { rupiah, fmtId, labelBulan, tanggalId } from "@/lib/format";
 import { MitraSearch } from "./mitra-search";
+import { btnKecil } from "@/lib/ui";
 
 // Kombinasi biru logo PELNI (navy → biru sedang → biru muda).
 const WARNA_KANTOR: Record<string, string> = {
@@ -18,21 +19,29 @@ const WARNA_KANTOR: Record<string, string> = {
   CABANG: "#6ba4de",
 };
 
+export type FilterAwal = {
+  mitra: string[]; kantor: string; cabang: string;
+  subCabang: string; status: string; bayar: string;
+};
+
 export function DashboardClient({
   rows,
   years,
   tahun,
+  awal,
 }: {
   rows: KontrakRow[];
   years: number[];
   tahun: number;
+  awal: FilterAwal;
 }) {
   const router = useRouter();
-  const [mitra, setMitra] = useState<string[]>([]);
-  const [kantor, setKantor] = useState<string>("");
-  const [cabang, setCabang] = useState<string>("");
-  const [subCabangFilter, setSubCabangFilter] = useState<string>("");
-  const [status, setStatus] = useState<string>("");
+  const [mitra, setMitra] = useState<string[]>(awal.mitra);
+  const [kantor, setKantor] = useState<string>(awal.kantor);
+  const [cabang, setCabang] = useState<string>(awal.cabang);
+  const [subCabangFilter, setSubCabangFilter] = useState<string>(awal.subCabang);
+  const [status, setStatus] = useState<string>(awal.status);
+  const [bayar, setBayar] = useState<string>(awal.bayar);
 
   // PUSAT & KEMAYORAN tidak punya cabang — filternya disembunyikan.
   const tampilkanCabang = punyaCabang(kantor);
@@ -78,13 +87,15 @@ export function DashboardClient({
       if (cabang && cabangDari(r) !== cabang) return false;
       if (subCabangFilter && subCabangDari(r) !== subCabangFilter) return false;
       if (status && r.statusKontrak !== status) return false;
+      if (bayar && statusBayar(r.realisasi) !== bayar) return false;
       return true;
     });
-  }, [rows, mitra, kantor, cabang, subCabangFilter, status]);
+  }, [rows, mitra, kantor, cabang, subCabangFilter, status, bayar]);
 
   const totalNilai = df.reduce((s, r) => s + r.nilaiKontrak, 0);
   const totalRealisasi = df.reduce((s, r) => s + r.realisasi, 0);
   const segeraHabis = df.filter((r) => r.statusKontrak === "Segera habis").length;
+  const belumBayar = df.filter((r) => r.realisasi <= 0).length;
 
   // Kontrak lewat masa berlaku > 3 bulan
   const overdue = useMemo(() => {
@@ -110,17 +121,36 @@ export function DashboardClient({
     [df],
   );
 
-  // URL unduhan Excel — ikut filter/pencarian yang sedang aktif.
-  const exportUrl = useMemo(() => {
+  // Satu sumber untuk URL unduhan Excel maupun alamat halaman.
+  const query = useMemo(() => {
     const p = new URLSearchParams();
     p.set("tahun", String(tahun));
     if (kantor) p.set("kantor", kantor);
     if (cabang) p.set("cabang", cabang);
     if (subCabangFilter) p.set("subCabang", subCabangFilter);
     if (status) p.set("status", status);
+    if (bayar) p.set("bayar", bayar);
     for (const m of mitra) p.append("mitra", m);
-    return `/api/export?${p.toString()}`;
-  }, [tahun, kantor, cabang, subCabangFilter, status, mitra]);
+    return p.toString();
+  }, [tahun, kantor, cabang, subCabangFilter, status, bayar, mitra]);
+
+  const exportUrl = `/api/export?${query}`;
+  const adaFilter = !!(kantor || cabang || subCabangFilter || status || bayar || mitra.length);
+
+  // Alamat halaman ikut berubah tanpa memuat ulang, supaya bisa di-bookmark,
+  // dibagikan, dan tombol Back browser tetap berfungsi (Heuristic #7).
+  useEffect(() => {
+    window.history.replaceState(null, "", `/?${query}`);
+  }, [query]);
+
+  function resetFilter() {
+    setMitra([]);
+    setKantor("");
+    setCabang("");
+    setSubCabangFilter("");
+    setStatus("");
+    setBayar("");
+  }
 
   return (
     <div className="mx-auto max-w-7xl">
@@ -157,8 +187,8 @@ export function DashboardClient({
 
       {/* Filter — bertingkat: Kantor -> Cabang -> Sub Cabang */}
       <div
-        className={`mb-5 grid grid-cols-1 gap-3 ${
-          tampilkanCabang ? "md:grid-cols-5" : "md:grid-cols-4"
+        className={`mb-5 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 ${
+          tampilkanCabang ? "xl:grid-cols-6" : "xl:grid-cols-5"
         }`}
       >
         <div className="md:col-span-1">
@@ -174,15 +204,28 @@ export function DashboardClient({
           onChange={setSubCabangFilter}
           options={subCabangOptions}
         />
-        <Select label="Status" value={status} onChange={setStatus} options={statusOptions} />
+        <Select label="Status Kontrak" value={status} onChange={setStatus} options={statusOptions} />
+        <Select label="Pembayaran" value={bayar} onChange={setBayar} options={[...STATUS_BAYAR]} />
       </div>
 
+      {adaFilter && (
+        <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted">
+            Filter aktif — menampilkan {fmtId(df.length)} dari {fmtId(rows.length)} kontrak
+          </span>
+          <button type="button" onClick={resetFilter} className={btnKecil}>
+            ✕ Reset filter
+          </button>
+        </div>
+      )}
+
       {/* KPI */}
-      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-5">
         <Kpi label="Total Nilai Kontrak" value={rupiah(totalNilai)} />
         <Kpi label={`Realisasi ${tahun}`} value={rupiah(totalRealisasi)} />
         <Kpi label="Jumlah Kontrak" value={fmtId(df.length)} />
-        <Kpi label="⚠️ Segera Habis" value={fmtId(segeraHabis)} />
+        <Kpi label={`⭕ Belum Bayar ${tahun}`} value={fmtId(belumBayar)} hint={`Belum ada realisasi tercatat di tahun ${tahun}`} />
+        <Kpi label="⚠️ Segera Habis" value={fmtId(segeraHabis)} hint="Kontrak berakhir dalam 3 bulan ke depan" />
       </div>
 
       {df.length === 0 ? (
@@ -229,7 +272,7 @@ export function DashboardClient({
                     <Th>Kantor</Th><Th>Cabang</Th><Th>Sub Cabang</Th><Th>Mitra</Th>
                     <Th className="text-right">Nilai</Th>
                     <Th className="text-right">Realisasi</Th>
-                    <Th>Berakhir</Th><Th>Status</Th>
+                    <Th>Bayar</Th><Th>Berakhir</Th><Th>Status</Th>
                   </tr>
                 </thead>
                 <tbody>
@@ -241,6 +284,7 @@ export function DashboardClient({
                       <Td className="max-w-xs truncate">{r.namaMitra}</Td>
                       <Td className="text-right">{rupiah(r.nilaiKontrak)}</Td>
                       <Td className="text-right">{rupiah(r.realisasi)}</Td>
+                      <Td><BayarBadge realisasi={r.realisasi} /></Td>
                       <Td>{tanggalId(r.selesai)}</Td>
                       <Td><StatusBadge status={r.statusKontrak} /></Td>
                     </tr>
@@ -255,11 +299,12 @@ export function DashboardClient({
   );
 }
 
-function Kpi({ label, value }: { label: string; value: string }) {
+function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-xl border border-border bg-surface p-4">
+    <div className="rounded-xl border border-border bg-surface p-4" title={hint}>
       <div className="text-xs text-muted">{label}</div>
       <div className="mt-1 text-xl font-semibold">{value}</div>
+      {hint && <div className="mt-1 text-[11px] leading-snug text-muted">{hint}</div>}
     </div>
   );
 }
@@ -300,6 +345,17 @@ function Th({ children, className = "" }: { children: React.ReactNode; className
 }
 function Td({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return <td className={`px-3 py-2 ${className}`}>{children}</td>;
+}
+
+function BayarBadge({ realisasi }: { realisasi: number }) {
+  const sudah = statusBayar(realisasi) === "Sudah bayar";
+  return (
+    <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-xs ${
+      sudah ? "bg-green-100 text-green-700" : "bg-amber-100 text-amber-700"
+    }`}>
+      {sudah ? "✅ Sudah" : "⭕ Belum"}
+    </span>
+  );
 }
 
 function StatusBadge({ status }: { status: string }) {

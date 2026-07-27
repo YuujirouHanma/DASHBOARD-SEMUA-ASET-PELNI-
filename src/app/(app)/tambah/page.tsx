@@ -1,10 +1,11 @@
-import { getTahunOpsi, getTahunDefault } from "@/lib/kontrak";
+import { getTahunOpsi, getTahunDefault, getDaftarLokasi } from "@/lib/kontrak";
 import { createKontrakAction } from "@/lib/actions/kontrak-actions";
 import { KontrakForm } from "../kontrak-form";
 
 export default async function TambahPage() {
   const years = getTahunOpsi();
   const tahunDefault = await getTahunDefault();
+  const daftarLokasi = await getDaftarLokasi();
   return (
     <div className="mx-auto max-w-4xl">
       <h1 className="mb-1 text-2xl font-semibold">➕ Tambah Kontrak</h1>
@@ -16,6 +17,7 @@ export default async function TambahPage() {
           action={createKontrakAction}
           years={years}
           tahunDefault={tahunDefault}
+          daftarLokasi={daftarLokasi}
           submitLabel="Simpan Kontrak"
         />
       </div>

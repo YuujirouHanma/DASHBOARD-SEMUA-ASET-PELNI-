@@ -1,6 +1,7 @@
 "use client";
 import { useActionState } from "react";
 import { loginAction, type LoginState } from "@/lib/actions/auth-actions";
+import { inp, btnUtama } from "@/lib/ui";
 
 export function LoginForm() {
   const [state, action, pending] = useActionState<LoginState, FormData>(
@@ -16,7 +17,7 @@ export function LoginForm() {
           name="username"
           autoComplete="username"
           required
-          className="rounded-lg border border-border bg-surface px-3 py-2.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+          className={inp}
         />
       </label>
       <label className="flex flex-col gap-1.5 text-sm">
@@ -26,7 +27,7 @@ export function LoginForm() {
           type="password"
           autoComplete="current-password"
           required
-          className="rounded-lg border border-border bg-surface px-3 py-2.5 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+          className={inp}
         />
       </label>
 
@@ -39,7 +40,7 @@ export function LoginForm() {
       <button
         type="submit"
         disabled={pending}
-        className="mt-1 rounded-lg bg-brand px-4 py-2.5 font-medium text-brand-fg transition hover:opacity-90 disabled:opacity-60"
+        className={`mt-1 ${btnUtama}`}
       >
         {pending ? "Memproses…" : "Masuk"}
       </button>

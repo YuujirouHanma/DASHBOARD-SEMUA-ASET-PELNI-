@@ -4,6 +4,8 @@ import {
   createUserAction, resetPasswordAction, toggleActiveAction, type UserState,
 } from "@/lib/actions/user-actions";
 import { PasswordInput } from "../password-input";
+import { Pesan } from "../ui";
+import { inp, btnUtama, btnKecil } from "@/lib/ui";
 
 export type UserRow = {
   id: number;
@@ -11,8 +13,6 @@ export type UserRow = {
   role: string;
   isActive: boolean;
 };
-
-const inp = "rounded-lg border border-border bg-surface px-3 py-2 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
 
 export function UsersManager({ users, currentUid }: { users: UserRow[]; currentUid: number }) {
   return (
@@ -33,7 +33,7 @@ export function UsersManager({ users, currentUid }: { users: UserRow[]; currentU
               {users.map((u) => (
                 <tr key={u.id} className="border-b border-border/60">
                   <td className="px-3 py-2">{u.username}</td>
-                  <td className="px-3 py-2">{u.role}</td>
+                  <td className="px-3 py-2">{u.role === "admin" ? "Admin (bisa ubah data)" : "Hanya lihat"}</td>
                   <td className="px-3 py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs ${
                       u.isActive ? "bg-green-100 text-green-700" : "bg-gray-100 text-gray-600"
@@ -81,14 +81,11 @@ function AddUserForm() {
         />
         <PasswordInput name="password" placeholder="Password" hint />
         <select name="role" defaultValue="viewer" className={inp}>
-          <option value="viewer">viewer</option>
-          <option value="admin">admin</option>
+          <option value="viewer">Hanya lihat (viewer)</option>
+          <option value="admin">Admin — bisa ubah data</option>
         </select>
-        {state.pesan && (
-          <p className={state.ok ? "text-green-700" : "text-red-700"}>{state.pesan}</p>
-        )}
-        <button type="submit" disabled={pending}
-          className="rounded-lg bg-brand px-4 py-2 font-medium text-brand-fg hover:opacity-90 disabled:opacity-60">
+        {state.pesan && <Pesan ok={state.ok}>{state.pesan}</Pesan>}
+        <button type="submit" disabled={pending} className={btnUtama}>
           {pending ? "Menyimpan…" : "Tambah user"}
         </button>
       </form>
@@ -106,11 +103,8 @@ function ResetPasswordForm({ users }: { users: UserRow[] }) {
           {users.map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}
         </select>
         <PasswordInput name="password" placeholder="Password baru" hint />
-        {state.pesan && (
-          <p className={state.ok ? "text-green-700" : "text-red-700"}>{state.pesan}</p>
-        )}
-        <button type="submit" disabled={pending}
-          className="rounded-lg border border-border px-4 py-2 font-medium hover:bg-background disabled:opacity-60">
+        {state.pesan && <Pesan ok={state.ok}>{state.pesan}</Pesan>}
+        <button type="submit" disabled={pending} className={btnUtama}>
           {pending ? "Memproses…" : "Reset password"}
         </button>
       </form>
@@ -129,7 +123,7 @@ function ToggleActive({ user, disabled }: { user: UserRow; disabled: boolean }) 
           const res = await toggleActiveAction(user.id, !user.isActive);
           if (!res.ok) setPesan(res.pesan ?? "");
         })}
-        className="rounded-lg border border-border px-3 py-1 text-xs hover:bg-background disabled:opacity-60">
+        className={btnKecil}>
         {pending ? "…" : user.isActive ? "Nonaktifkan" : "Aktifkan"}
       </button>
       {pesan && <span className="ml-2 text-xs text-red-600">{pesan}</span>}

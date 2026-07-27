@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import {
-  addKontrak, updateKontrak, softDeleteKontrak,
+  addKontrak, updateKontrak, softDeleteKontrak, restoreKontrak,
   type KontrakInput, type PembayaranTahun,
 } from "@/lib/kontrak";
 import {
@@ -13,7 +13,7 @@ import {
 const nonNeg = z.coerce.number().min(0).nullable().catch(null);
 
 const kontrakSchema = z.object({
-  kantor: z.enum(KANTOR_LIST),
+  kantor: z.enum(KANTOR_LIST, { message: "Pilih salah satu: PUSAT, KEMAYORAN, atau CABANG." }),
   lokasi: z.string().trim().min(1, "Lokasi wajib diisi.").transform((s) => s.toUpperCase()),
   subCabang: z.string().trim().transform((s) => (s ? s.toUpperCase() : null)).nullable().catch(null),
   namaMitra: z.string().trim().min(1, "Nama mitra wajib diisi."),
@@ -23,10 +23,36 @@ const kontrakSchema = z.object({
   nilaiKontrak: z.coerce.number().min(0).catch(0),
   tglMulai: z.string().trim().nullable().catch(null),
   tglSelesai: z.string().trim().nullable().catch(null),
-  statusProses: z.enum(STATUS_PROSES).nullable().catch(null),
+  statusProses: z.enum(STATUS_PROSES, { message: "Tahap proses tidak dikenal." }).nullable().catch(null),
+}).superRefine((v, ctx) => {
+  // Tanggal selesai tidak boleh mendahului tanggal mulai — kalau lolos, rentang
+  // tahun kontrak jadi kosong dan realisasi tidak bisa diisi (Heuristic #5).
+  if (v.tglMulai && v.tglSelesai && v.tglSelesai < v.tglMulai) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["tglSelesai"],
+      message: "Tgl Selesai tidak boleh lebih awal daripada Tgl Mulai.",
+    });
+  }
 });
 
-export type KontrakState = { ok?: boolean; pesan?: string };
+export type KontrakState = { ok?: boolean; pesan?: string; errors?: string[] };
+
+/** Semua pesan validasi sekaligus, diberi nama field agar jelas letak salahnya. */
+const LABEL_FIELD: Record<string, string> = {
+  kantor: "Kantor", lokasi: "Cabang/Lokasi", subCabang: "Sub Cabang",
+  namaMitra: "Nama Mitra", objek: "Objek/Alamat", luasan: "Luasan",
+  noKontrak: "No. Kontrak", nilaiKontrak: "Nilai Kontrak",
+  tglMulai: "Tgl Mulai", tglSelesai: "Tgl Selesai", statusProses: "Tahap Proses",
+};
+
+function semuaPesan(err: z.ZodError): string[] {
+  const out = err.issues.map((i) => {
+    const f = LABEL_FIELD[String(i.path[0] ?? "")];
+    return f && !i.message.startsWith(f) ? `${f}: ${i.message}` : i.message;
+  });
+  return [...new Set(out)];
+}
 
 /**
  * Baca field realisasi bernama `p_<tahun>_<bulan>` (mis. `p_2027_jan`).
@@ -70,7 +96,7 @@ export async function createKontrakAction(
   const user = await requireAdmin();
   const { parsed, pembayaran } = parseForm(formData);
   if (!parsed.success) {
-    return { ok: false, pesan: parsed.error.issues[0]?.message ?? "Data tidak valid." };
+    return { ok: false, errors: semuaPesan(parsed.error) };
   }
   const data = parsed.data;
   const id = await addKontrak(data as KontrakInput, pembayaran, user.uid);
@@ -94,7 +120,7 @@ export async function updateKontrakAction(
   if (!id) return { ok: false, pesan: "ID kontrak tidak valid." };
   const { parsed, pembayaran } = parseForm(formData);
   if (!parsed.success) {
-    return { ok: false, pesan: parsed.error.issues[0]?.message ?? "Data tidak valid." };
+    return { ok: false, errors: semuaPesan(parsed.error) };
   }
   const data = parsed.data;
   await updateKontrak(id, data as KontrakInput, pembayaran, user.uid);
@@ -112,5 +138,21 @@ export async function deleteKontrakAction(id: number): Promise<KontrakState> {
   await softDeleteKontrak(id, user.uid);
   revalidatePath("/");
   revalidatePath("/kelola");
-  return { ok: true, pesan: "Kontrak dihapus (soft delete)." };
+  revalidatePath("/kelola/terhapus");
+  return {
+    ok: true,
+    pesan: "Kontrak disembunyikan dari daftar. Bisa dikembalikan lewat menu 'Kontrak Terhapus'.",
+  };
 }
+
+export async function restoreKontrakAction(id: number): Promise<KontrakState> {
+  const user = await requireAdmin();
+  if (!id) return { ok: false, pesan: "ID kontrak tidak valid." };
+  const nama = await restoreKontrak(id, user.uid);
+  if (!nama) return { ok: false, pesan: "Kontrak tidak ditemukan atau memang tidak terhapus." };
+  revalidatePath("/");
+  revalidatePath("/kelola");
+  revalidatePath("/kelola/terhapus");
+  return { ok: true, pesan: `Kontrak '${nama}' berhasil dikembalikan.` };
+}
+

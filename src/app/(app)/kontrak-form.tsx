@@ -4,10 +4,17 @@ import { useActionState, useState } from "react";
 import { KANTOR_LIST, STATUS_PROSES, BULAN, type Bulan } from "@/lib/constants";
 import { labelBulan, rupiah } from "@/lib/format";
 import { punyaCabang } from "@/lib/lokasi";
+import { inp, btnUtama, btnKedua, btnKecil } from "@/lib/ui";
+import { Pesan, DaftarError, TombolKonfirmasi, Combobox } from "./ui";
 import type { KontrakState } from "@/lib/actions/kontrak-actions";
 
 type Bulanan = Record<Bulan, number>;
 type PembayaranTahun = Record<number, Bulanan>;
+export type DaftarLokasi = {
+  cabang: string[];
+  subCabang: Record<string, string[]>;
+  semuaSubCabang: string[];
+};
 
 type Initial = {
   id?: number;
@@ -81,6 +88,7 @@ export function KontrakForm({
   action,
   years,
   tahunDefault,
+  daftarLokasi = { cabang: [], subCabang: {}, semuaSubCabang: [] },
   initial = {},
   pembayaran = {},
   submitLabel,
@@ -89,6 +97,7 @@ export function KontrakForm({
   action: (prev: KontrakState, fd: FormData) => Promise<KontrakState>;
   years: number[];
   tahunDefault: number;
+  daftarLokasi?: DaftarLokasi;
   initial?: Initial;
   pembayaran?: PembayaranTahun;
   submitLabel: string;
@@ -97,6 +106,8 @@ export function KontrakForm({
   const [state, formAction, pending] = useActionState<KontrakState, FormData>(action, {});
 
   const [kantor, setKantor] = useState(initial.kantor ?? KANTOR_LIST[0]);
+  const [lokasi, setLokasi] = useState(initial.lokasi ?? "");
+  const [subCabang, setSubCabang] = useState(initial.subCabang ?? "");
   const [mulai, setMulai] = useState(initial.tglMulai ?? "");
   const [selesai, setSelesai] = useState(initial.tglSelesai ?? "");
 
@@ -117,7 +128,15 @@ export function KontrakForm({
   const [rinci, setRinci] = useState<Record<number, boolean>>({});
   const [tahunBaru, setTahunBaru] = useState<number>(tahunDefault);
 
-  const tampilkanSubCabangWajib = punyaCabang(kantor);
+  const adalahCabang = punyaCabang(kantor);
+  // Saran cabang hanya relevan untuk kantor CABANG; PUSAT/KEMAYORAN memakai
+  // nama tempat (GAJAH MADA, SINGAPURA, KEMAYORAN).
+  const saranLokasi = adalahCabang
+    ? daftarLokasi.cabang
+    : (daftarLokasi.subCabang[kantor] ?? []);
+  // Sub cabang dipersempit ke cabang yang sedang dipilih bila ada.
+  const saranSub = daftarLokasi.subCabang[adalahCabang ? lokasi : kantor]
+    ?? daftarLokasi.semuaSubCabang;
 
   // Ganti tanggal -> tahun baru dalam rentang ikut ditambahkan (tidak pernah menghapus
   // tahun yang sudah terisi, supaya data lama tidak hilang tanpa sengaja).
@@ -162,28 +181,51 @@ export function KontrakForm({
     <form action={formAction} className="flex flex-col gap-4">
       {initial.id != null && <input type="hidden" name="id" value={initial.id} />}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <Field label="Kantor *">
-          <select
-            name="kantor"
-            value={kantor}
-            onChange={(e) => setKantor(e.target.value)}
-            className={inp}
-          >
-            {KANTOR_LIST.map((k) => <option key={k} value={k}>{k}</option>)}
-          </select>
-        </Field>
-        <Field label={tampilkanSubCabangWajib ? "Cabang *" : "Lokasi *"}>
-          <input name="lokasi" required defaultValue={initial.lokasi ?? ""} className={inp} />
-        </Field>
-        <Field label="Sub Cabang">
-          <input
-            name="subCabang"
-            defaultValue={initial.subCabang ?? ""}
-            placeholder={tampilkanSubCabangWajib ? "mis. BANDA NEIRA" : "kosongkan = sama dengan lokasi"}
-            className={inp}
-          />
-        </Field>
+      <div className="rounded-xl border border-border p-4">
+        <div className="mb-1 font-medium">Lokasi Aset</div>
+        <p className="mb-4 text-xs text-muted">
+          <b>Cabang</b> = unit yang mengelola aset (mis. AMBON, KUPANG).{" "}
+          <b>Sub Cabang</b> = tempat aset berada (mis. BANDA NEIRA, KALABAHI).
+          Keduanya sering sama, dan itu wajar. PUSAT &amp; KEMAYORAN tidak punya cabang,
+          jadi cukup isi nama tempatnya.
+        </p>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          <Field label="Kantor *">
+            <select
+              name="kantor"
+              value={kantor}
+              onChange={(e) => { setKantor(e.target.value); setLokasi(""); setSubCabang(""); }}
+              className={inp}
+            >
+              {KANTOR_LIST.map((k) => <option key={k} value={k}>{k}</option>)}
+            </select>
+          </Field>
+          <Field label={adalahCabang ? "Cabang *" : "Lokasi *"}>
+            <Combobox
+              name="lokasi"
+              value={lokasi}
+              onChange={setLokasi}
+              options={saranLokasi}
+              required
+              placeholder={adalahCabang ? "Ketik/pilih cabang, mis. AMBON" : "mis. GAJAH MADA"}
+              labelBaru={
+                adalahCabang
+                  ? "cabang baru akan dibuat. Pastikan ejaannya benar."
+                  : "lokasi baru akan dibuat. Pastikan ejaannya benar."
+              }
+            />
+          </Field>
+          <Field label="Sub Cabang">
+            <Combobox
+              name="subCabang"
+              value={subCabang}
+              onChange={setSubCabang}
+              options={saranSub}
+              placeholder={adalahCabang ? "mis. BANDA NEIRA" : "kosongkan = sama dengan lokasi"}
+              labelBaru="sub cabang baru akan dibuat. Pastikan ejaannya benar."
+            />
+          </Field>
+        </div>
       </div>
 
       <Field label="Nama Mitra *">
@@ -213,7 +255,8 @@ export function KontrakForm({
             onChange={(e) => gantiTanggal(e.target.value, selesai)} className={inp} />
         </Field>
         <Field label="Tgl Selesai">
-          <input type="date" name="tglSelesai" value={selesai}
+          {/* min= mencegah tanggal mundur sejak di browser; server tetap memvalidasi ulang. */}
+          <input type="date" name="tglSelesai" value={selesai} min={mulai || undefined}
             onChange={(e) => gantiTanggal(mulai, e.target.value)} className={inp} />
         </Field>
         <Field label="Tahap Proses">
@@ -221,6 +264,9 @@ export function KontrakForm({
             <option value="">(belum diproses)</option>
             {STATUS_PROSES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
+          <span className="text-xs text-muted">
+            Tahapan administrasi kontrak, urut dari Penawaran sampai Penagihan.
+          </span>
         </Field>
       </div>
 
@@ -265,13 +311,19 @@ export function KontrakForm({
                     />
                   </label>
                   <button type="button" onClick={() => setRinci((p) => ({ ...p, [t]: !terbuka }))}
-                    className="rounded-lg border border-border px-3 py-2 text-xs transition hover:bg-surface">
+                    className={btnKecil}>
                     {terbuka ? "Tutup rincian" : "Rinci per bulan"}
                   </button>
-                  <button type="button" onClick={() => hapusTahun(t)}
-                    className="rounded-lg border border-red-300 px-3 py-2 text-xs text-red-600 transition hover:bg-red-50">
-                    Hapus tahun
-                  </button>
+                  <TombolKonfirmasi
+                    label="Hapus tahun"
+                    konfirmasi={
+                      total > 0
+                        ? `Hapus ${t}? Realisasi ${rupiah(total)} ikut hilang.`
+                        : `Hapus tahun ${t}?`
+                    }
+                    labelYa="Ya, hapus"
+                    onConfirm={() => hapusTahun(t)}
+                  />
                 </div>
 
                 {terbuka ? (
@@ -319,40 +371,29 @@ export function KontrakForm({
           <label className="flex flex-col gap-1 text-xs">
             <span className="text-muted">Tambah tahun</span>
             <select value={tahunBaru} onChange={(e) => setTahunBaru(Number(e.target.value))}
-              className="rounded-lg border border-border bg-surface px-3 py-2 text-sm">
+              className={inp}>
               {years.map((y) => <option key={y} value={y}>{y}</option>)}
             </select>
           </label>
           <button type="button" onClick={tambahTahun}
-            className="rounded-lg border border-border px-3 py-2 text-sm transition hover:bg-background">
+            className={btnKecil}>
             + Tambah
           </button>
         </div>
       </div>
 
-      {state.pesan && (
-        <p className={`rounded-lg px-3 py-2 text-sm ${
-          state.ok ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"
-        }`}>
-          {state.pesan}
-        </p>
-      )}
+      <DaftarError pesan={state.errors ?? []} />
+      {state.pesan && <Pesan ok={state.ok}>{state.pesan}</Pesan>}
 
       <div className="flex items-center gap-3">
-        <button type="submit" disabled={pending}
-          className="rounded-lg bg-brand px-4 py-2.5 font-medium text-brand-fg transition hover:opacity-90 disabled:opacity-60">
+        <button type="submit" disabled={pending} className={btnUtama}>
           {pending ? "Menyimpan…" : submitLabel}
         </button>
-        <Link href={cancelHref}
-          className="rounded-lg border border-border px-4 py-2.5 font-medium transition hover:bg-background">
-          Batal
-        </Link>
+        <Link href={cancelHref} className={btnKedua}>Batal</Link>
       </div>
     </form>
   );
 }
-
-const inp = "rounded-lg border border-border bg-surface px-3 py-2 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 w-full";
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

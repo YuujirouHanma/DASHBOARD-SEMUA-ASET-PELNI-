@@ -1,8 +1,7 @@
 "use client";
 import { useState } from "react";
 import { PASSWORD_MIN } from "@/lib/password";
-
-const inp = "w-full rounded-lg border border-border bg-surface px-3 py-2 pr-16 outline-none focus:border-brand focus:ring-2 focus:ring-brand/20";
+import { inpPadKanan } from "@/lib/ui";
 
 /**
  * Input password dengan tombol "Lihat/Sembunyikan" (praktik terbaik UX) +
@@ -28,7 +27,7 @@ export function PasswordInput({
           required
           minLength={PASSWORD_MIN}
           autoComplete="new-password"
-          className={inp}
+          className={inpPadKanan}
         />
         <button
           type="button"

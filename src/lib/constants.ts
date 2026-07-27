@@ -32,6 +32,18 @@ export function daftarTahun(): number[] {
   return out;
 }
 
+// Status pembayaran per tahun. Sengaja hanya dua nilai: dari angka realisasi saja
+// tidak mungkin dibedakan antara "lunas dibayar di muka 3 bulan" dan "baru dibayar
+// 3 dari 12 bulan" — keduanya menghasilkan pola angka yang persis sama. Untuk
+// membedakannya perlu angka tagihan/rencana per tahun (belum dipakai).
+export const STATUS_BAYAR = ["Sudah bayar", "Belum bayar"] as const;
+export type StatusBayar = (typeof STATUS_BAYAR)[number];
+
+/** Sudah bayar bila ada realisasi tahun tsb, sekecil apa pun. */
+export function statusBayar(realisasi: number): StatusBayar {
+  return realisasi > 0 ? "Sudah bayar" : "Belum bayar";
+}
+
 export type StatusKontrak =
   | "Aman"
   | "Segera habis"
